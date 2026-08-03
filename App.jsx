@@ -8,6 +8,7 @@
  */
 import React from 'react';
 import { StatusBar } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { DefaultTheme, NavigationContainer, } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
@@ -43,15 +44,17 @@ function AppContent() {
     return isAuthenticated ? <RootNavigator /> : <AuthNavigator />;
 }
 function App() {
-    return (<SafeAreaProvider>
-      <NavigationContainer theme={navigationTheme}>
-        <StatusBar barStyle="dark-content" backgroundColor={colors.background}/>
-        <AuthProvider>
-          <CreateAdProvider>
-            <AppContent />
-          </CreateAdProvider>
-        </AuthProvider>
-      </NavigationContainer>
-    </SafeAreaProvider>);
+    return (<GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <NavigationContainer theme={navigationTheme}>
+          <StatusBar barStyle="dark-content" backgroundColor={colors.background}/>
+          <AuthProvider>
+            <CreateAdProvider>
+              <AppContent />
+            </CreateAdProvider>
+          </AuthProvider>
+        </NavigationContainer>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>);
 }
 export default App;

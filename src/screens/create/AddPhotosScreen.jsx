@@ -2,9 +2,10 @@
  * Etapa 1 do assistente: seleção das fotos do produto.
  *
  * - Tira fotos com a câmera ou seleciona várias da galeria.
- * - Permite remover fotos da seleção.
- * - NENHUMA foto é enviada para IA: ficam apenas no dispositivo
- *   para a montagem local da arte final.
+ * - Permite definir a capa, reordenar, remover e editar cada foto
+ *   (o editor é 100% local; a foto original nunca é alterada).
+ * - Trata permissão negada e imagens muito grandes.
+ * - NENHUMA foto é enviada para IA: ficam apenas no dispositivo.
  */
 import React, { useState } from 'react';
 import { Alert, Image, Pressable, StyleSheet, Text, View, } from 'react-native';
@@ -12,7 +13,7 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import { launchCamera, launchImageLibrary, } from 'react-native-image-picker';
 import ScreenContainer from '../../components/ScreenContainer';
 import PrimaryButton from '../../components/PrimaryButton';
-import { useCreateAd } from '../../context/CreateAdContext';
+import { normalizePhotoAsset, useCreateAd, } from '../../context/CreateAdContext';
 import { colors, radius, spacing } from '../../theme/colors';
 /** Quantidade máxima de fotos por anúncio. */
 const MAX_PHOTOS = 6;
@@ -22,6 +23,15 @@ const PICKER_OPTIONS = {
     quality: 0.8,
     maxWidth: 1600,
     maxHeight: 1600,
+    // Base64 já redimensionado/comprimido: usado pela Skia e nos uploads
+    // (o Android não lê `file://` via Skia nem via fetch).
+    includeBase64: true,
+};
+/** Mensagens amigáveis para os códigos de erro do image picker. */
+const PICKER_ERROR_MESSAGES = {
+    permission: 'O acesso a fotos/câmera foi negado. Habilite a permissão nas configurações do dispositivo para continuar.',
+    camera_unavailable: 'A câmera não está disponível neste aparelho.',
+    library_unavailable: 'A galeria não está disponível neste aparelho.',
 };
 export default function AddPhotosScreen({ navigation }) {
     const { draft, setPhotos } = useCreateAd();
@@ -38,20 +48,31 @@ export default function AddPhotosScreen({ navigation }) {
             Alert.alert('Atenção', `Você escolheu mais fotos do que o limite. Selecionamos as ${remaining} primeiras.`);
         }
         // Mantém apenas assets com URI válida.
-        const valid = accepted.filter((asset) => !!asset.uri);
+        const valid = accepted
+            .filter(asset => !!asset.uri)
+            .map(normalizePhotoAsset);
         setPhotos([...draft.photos, ...valid]);
+    }
+    /** Trata o resultado do picker (erros de permissão/câmera/galeria). */
+    function handlePickerResult(result) {
+        if (result.didCancel) {
+            return;
+        }
+        if (result.errorCode || result.errorMessage) {
+            const friendly = PICKER_ERROR_MESSAGES[result.errorCode];
+            Alert.alert('Não foi possível', friendly ?? 'Ocorreu um erro ao acessar suas fotos.');
+            return;
+        }
+        if (result.assets && result.assets.length > 0) {
+            addAssets(result.assets);
+        }
     }
     /** Abre a câmera para tirar uma foto. */
     async function handleCamera() {
         setLoading(true);
         try {
-            const result = await launchCamera({
-                ...PICKER_OPTIONS,
-                includeBase64: false,
-            });
-            if (!result.didCancel && result.assets) {
-                addAssets(result.assets);
-            }
+            const result = await launchCamera(PICKER_OPTIONS);
+            handlePickerResult(result);
         }
         catch {
             Alert.alert('Erro', 'Não foi possível acessar a câmera.');
@@ -67,11 +88,8 @@ export default function AddPhotosScreen({ navigation }) {
             const result = await launchImageLibrary({
                 ...PICKER_OPTIONS,
                 selectionLimit: MAX_PHOTOS - draft.photos.length,
-                includeBase64: false,
             });
-            if (!result.didCancel && result.assets) {
-                addAssets(result.assets);
-            }
+            handlePickerResult(result);
         }
         catch {
             Alert.alert('Erro', 'Não foi possível acessar a galeria.');
@@ -85,6 +103,31 @@ export default function AddPhotosScreen({ navigation }) {
         const next = draft.photos.filter((_, i) => i !== index);
         setPhotos(next);
     }
+    /** Define uma foto como capa (primeira posição). */
+    function setCover(index) {
+        if (index === 0) {
+            return;
+        }
+        const next = [...draft.photos];
+        const [photo] = next.splice(index, 1);
+        next.unshift(photo);
+        setPhotos(next);
+    }
+    /** Move uma foto para a esquerda ou direita na ordem. */
+    function movePhoto(index, direction) {
+        const target = index + direction;
+        if (target < 0 || target >= draft.photos.length) {
+            return;
+        }
+        const next = [...draft.photos];
+        const [photo] = next.splice(index, 1);
+        next.splice(target, 0, photo);
+        setPhotos(next);
+    }
+    /** Abre o editor local da foto (não destrutivo). */
+    function editPhoto(index) {
+        navigation.navigate('PhotoEditor', { index });
+    }
     return (<ScreenContainer>
       <Text style={styles.title}>Fotos do produto</Text>
       <Text style={styles.subtitle}>
@@ -94,10 +137,29 @@ export default function AddPhotosScreen({ navigation }) {
       {/* Grade de fotos selecionadas */}
       <View style={styles.grid}>
         {draft.photos.map((photo, index) => (<View key={`${photo.uri}-${index}`} style={styles.photoBox}>
-            <Image source={{ uri: photo.uri }} style={styles.photo}/>
-            <Pressable style={styles.removeBtn} onPress={() => removePhoto(index)} accessibilityLabel="Remover foto">
-              <Icon name="close" size={18} color={colors.white}/>
+            <Image source={{ uri: photo.editedUri ?? photo.uri }} style={styles.photo}/>
+            {photo.edits ? (<View style={styles.editedBadge}>
+                <Icon name="auto-fix-high" size={12} color={colors.white}/>
+              </View>) : null}
+            <View style={styles.topRow}>
+              <Pressable style={styles.iconBtn} onPress={() => setCover(index)} accessibilityLabel="Tornar capa">
+                <Icon name={index === 0 ? 'star' : 'star-border'} size={18} color={index === 0 ? colors.warning : colors.white}/>
+              </Pressable>
+              <Pressable style={styles.iconBtn} onPress={() => removePhoto(index)} accessibilityLabel="Remover foto">
+                <Icon name="close" size={18} color={colors.white}/>
+              </Pressable>
+            </View>
+            <Pressable style={styles.editBtn} onPress={() => editPhoto(index)} accessibilityLabel="Editar foto">
+              <Icon name="auto-fix-high" size={16} color={colors.white}/>
             </Pressable>
+            <View style={styles.bottomRow}>
+              <Pressable style={[styles.arrowBtn, index === 0 && styles.arrowBtnDisabled]} onPress={() => movePhoto(index, -1)} disabled={index === 0} accessibilityLabel="Mover para trás">
+                <Icon name="chevron-left" size={18} color={colors.white}/>
+              </Pressable>
+              <Pressable style={[styles.arrowBtn, index === draft.photos.length - 1 && styles.arrowBtnDisabled]} onPress={() => movePhoto(index, 1)} disabled={index === draft.photos.length - 1} accessibilityLabel="Mover para frente">
+                <Icon name="chevron-right" size={18} color={colors.white}/>
+              </Pressable>
+            </View>
             {index === 0 && (<View style={styles.mainBadge}>
                 <Text style={styles.mainBadgeText}>Capa</Text>
               </View>)}
@@ -146,18 +208,60 @@ const styles = StyleSheet.create({
         height: '100%',
         resizeMode: 'cover',
     },
-    removeBtn: {
+    topRow: {
         position: 'absolute',
         top: 4,
         right: 4,
+        left: 4,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+    },
+    bottomRow: {
+        position: 'absolute',
+        bottom: 4,
+        left: 4,
+        right: 4,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+    },
+    iconBtn: {
         backgroundColor: colors.overlay,
         borderRadius: radius.full,
         padding: 2,
     },
+    arrowBtn: {
+        backgroundColor: colors.overlay,
+        borderRadius: radius.full,
+        padding: 2,
+    },
+    arrowBtnDisabled: {
+        opacity: 0.3,
+    },
+    editBtn: {
+        position: 'absolute',
+        top: '50%',
+        left: '50%',
+        marginTop: -14,
+        marginLeft: -14,
+        width: 28,
+        height: 28,
+        borderRadius: radius.full,
+        backgroundColor: colors.overlay,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    editedBadge: {
+        position: 'absolute',
+        top: 4,
+        left: 4,
+        backgroundColor: colors.primary,
+        borderRadius: radius.full,
+        padding: 3,
+    },
     mainBadge: {
         position: 'absolute',
-        bottom: 4,
-        left: 4,
+        bottom: 30,
+        alignSelf: 'center',
         backgroundColor: colors.primary,
         paddingHorizontal: spacing.sm,
         paddingVertical: 2,
