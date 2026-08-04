@@ -26,6 +26,7 @@ const DEFAULT_DRAFT = {
     photos: [],
     productInfo: DEFAULT_PRODUCT_INFO,
     generated: null,
+    generatedVersions: {},
     design: null,
 };
 const CreateAdContext = createContext(undefined);
@@ -52,6 +53,8 @@ export function CreateAdProvider({ children }) {
         setDesign: design => setDraft(prev => ({ ...prev, design })),
         setProductInfo: productInfo => setDraft(prev => ({ ...prev, productInfo })),
         setGenerated: generated => setDraft(prev => ({ ...prev, generated })),
+        setGeneratedVersions: versions => setDraft(prev => ({ ...prev, generatedVersions: versions })),
+        setGeneratedVersion: (key, version) => setDraft(prev => ({ ...prev, generatedVersions: { ...(prev.generatedVersions || {}), [key]: version } })),
         resetDraft: () => setDraft(DEFAULT_DRAFT),
     }), [draft]);
     return (<CreateAdContext.Provider value={value}>

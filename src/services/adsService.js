@@ -2,7 +2,7 @@
  * Camada de acesso ao Firestore para os anúncios (API modular).
  * Toda leitura/escrita de anúncios passa por aqui.
  */
-import { addDoc, collection, deleteDoc, doc, getDoc, onSnapshot, orderBy, query, serverTimestamp, updateDoc, where, } from 'firebase/firestore';
+import { addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, onSnapshot, orderBy, query, serverTimestamp, updateDoc, where, } from 'firebase/firestore';
 import { db } from './firebase';
 import { deletePhotosByPaths } from './storageService';
 const ADS_COLLECTION = 'ads';
@@ -18,6 +18,23 @@ function toAdModel(docData, id) {
         price: docData.price == null ? null : Number(docData.price),
         priceSuggestion: String(docData.priceSuggestion ?? ''),
         status: docData.status ?? 'disponivel',
+        // New optional sale fields (backwards compatible)
+        priceInitial: docData.priceInitial == null ? null : Number(docData.priceInitial),
+        priceFinal: docData.priceFinal == null ? null : Number(docData.priceFinal),
+        soldAt: (function () {
+            if (docData.soldAt == null)
+                return null;
+            if (typeof docData.soldAt === 'number')
+                return docData.soldAt;
+            try {
+                return docData.soldAt.toMillis();
+            }
+            catch (e) {
+                return null;
+            }
+        })(),
+        saleNotes: docData.saleNotes ?? null,
+        saleChannel: docData.saleChannel ?? null,
         product: {
             name: String(docData.product?.name ?? ''),
             condition: docData.product
@@ -32,7 +49,15 @@ function toAdModel(docData, id) {
         photoPaths: Array.isArray(docData.photoPaths)
             ? docData.photoPaths.map(String)
             : [],
+        sellerProfile: docData.sellerProfile ?? null,
         likes: Number(docData.likes ?? 0),
+        priceHistory: Array.isArray(docData.priceHistory)
+            ? docData.priceHistory.map(entry => ({
+                oldPrice: entry?.oldPrice == null ? null : Number(entry.oldPrice),
+                newPrice: entry?.newPrice == null ? null : Number(entry.newPrice),
+                changedAt: entry?.changedAt == null ? null : (typeof entry.changedAt === 'number' ? entry.changedAt : (entry.changedAt.toMillis ? entry.changedAt.toMillis() : null)),
+            }))
+            : [],
         createdAt: createdAt ? createdAt.toMillis() : Date.now(),
         updatedAt: updatedAt ? updatedAt.toMillis() : Date.now(),
     };
@@ -72,6 +97,19 @@ export async function updateAd(adId, patch) {
         updatedAt: serverTimestamp(),
     });
 }
+
+/** Atualiza um anúncio e registra automaticamente o histórico de preço se houver mudança. */
+export async function updateAdWithPriceHistory(adId, patch, oldPrice, newPrice) {
+    const updateObj = { ...patch, updatedAt: serverTimestamp() };
+    // only add history when prices differ (including null vs number)
+    const oldVal = oldPrice == null ? null : Number(oldPrice);
+    const newVal = newPrice == null ? null : Number(newPrice);
+    if (oldVal !== newVal) {
+        updateObj.priceHistory = arrayUnion({ oldPrice: oldVal, newPrice: newVal, changedAt: serverTimestamp() });
+    }
+    await updateDoc(doc(db, ADS_COLLECTION, adId), updateObj);
+}
+
 /** Exclui um anúncio e remove suas fotos do Storage. */
 export async function deleteAd(ad) {
     await deletePhotosByPaths(ad.photoPaths);

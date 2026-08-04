@@ -159,6 +159,16 @@ export default function ArtPreviewScreen({ navigation }) {
                 return;
             }
             // 1. Cria o documento base do anúncio.
+            // Fetch seller profile and include a snapshot in the ad document so
+            // arts and listings can show seller identity without extra reads.
+            let sellerProfile = null;
+            try {
+                const { getSellerProfile } = await import('../../services/sellerService');
+                sellerProfile = await getSellerProfile(user.uid);
+            }
+            catch (e) {
+                // ignore — seller profile is optional
+            }
             const adId = await createAdDraft(user.uid, {
                 title,
                 description,
@@ -166,6 +176,17 @@ export default function ArtPreviewScreen({ navigation }) {
                 priceSuggestion,
                 status: 'disponivel',
                 product: draft.productInfo,
+                sellerProfile: sellerProfile ? {
+                    displayName: sellerProfile.displayName ?? null,
+                    logoUrl: sellerProfile.logoUrl ?? null,
+                    whatsapp: sellerProfile.whatsapp ?? null,
+                    instagram: sellerProfile.instagram ?? null,
+                    city: sellerProfile.city ?? null,
+                    primaryColor: sellerProfile.primaryColor ?? null,
+                    tagline: sellerProfile.tagline ?? null,
+                    paymentMethods: sellerProfile.paymentMethods ?? null,
+                    deliveryInfo: sellerProfile.deliveryInfo ?? null,
+                } : null,
             });
             // 2. Envia as fotos para o Firebase Storage (sequencial).
             // Usa a versão editada quando existir; o original nunca é tocado.

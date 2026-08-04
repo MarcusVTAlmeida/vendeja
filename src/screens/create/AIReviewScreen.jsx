@@ -17,9 +17,11 @@ import LoadingOverlay from '../../components/LoadingOverlay';
 import ErrorBanner from '../../components/ErrorBanner';
 import { useCreateAd } from '../../context/CreateAdContext';
 import { generateAdContent } from '../../services/aiService';
+import { generateAdVariant } from '../../services/aiVariants';
+import { copyAdText, shareOnWhatsApp } from '../../services/shareService';
 import { colors, spacing } from '../../theme/colors';
 export default function AIReviewScreen({ navigation }) {
-    const { draft, setGenerated } = useCreateAd();
+    const { draft, setGenerated, setGeneratedVersion, setGeneratedVersions } = useCreateAd();
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
     // Valores editáveis locais, preenchidos após a geração.
@@ -27,6 +29,15 @@ export default function AIReviewScreen({ navigation }) {
     const [description, setDescription] = useState('');
     const [priceSuggestion, setPriceSuggestion] = useState('');
     const hasGenerated = draft.generated != null;
+
+    const [versions, setVersionsLocal] = useState(draft.generatedVersions || {});
+    const [variantLoading, setVariantLoading] = useState(null);
+
+    // Mantém sincronizado com o contexto se algo mudar externamente.
+    React.useEffect(() => {
+      setVersionsLocal(draft.generatedVersions || {});
+    }, [draft.generatedVersions]);
+
     /** Chama a API da IA (somente texto) e preenche os campos editáveis. */
     async function runGeneration() {
         setLoading(true);
@@ -45,6 +56,56 @@ export default function AIReviewScreen({ navigation }) {
             setLoading(false);
         }
     }
+
+    async function runGenerateVariant(key) {
+      setVariantLoading(key);
+      setError(null);
+      try {
+        const out = await generateAdVariant(draft.productInfo, key);
+        const newVersions = { ...(draft.generatedVersions || {}), [key]: out };
+        setGeneratedVersions(newVersions);
+        setVersionsLocal(newVersions);
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setVariantLoading(null);
+      }
+    }
+
+    function handleCopyVariant(key) {
+      const v = versions[key];
+      if (!v) return;
+      const text = `${v.title}\n\n${v.description}${v.notes ? '\n\n' + v.notes : ''}`;
+      copyAdText(text);
+    }
+
+    function handleShareWhatsAppVariant(key) {
+      const v = versions[key];
+      if (!v) return;
+      const text = `${v.title}\n\n${v.description}${v.notes ? '\n\n' + v.notes : ''}`;
+      // shareService.shareOnWhatsApp expects (uri, message). We only have text, so pass null for uri.
+      shareOnWhatsApp(null, text);
+    }
+
+    function handleUseAsMain(key) {
+      const v = versions[key];
+      if (!v) return;
+      setGenerated({
+        title: v.title || title,
+        description: v.description || description,
+        priceSuggestion: priceSuggestion,
+      });
+      // update local editable fields
+      setTitle(v.title || title);
+      setDescription(v.description || description);
+    }
+
+    function handleSaveVariantEdit(key, edited) {
+      const newVersions = { ...(draft.generatedVersions || {}), [key]: edited };
+      setGeneratedVersions(newVersions);
+      setVersionsLocal(newVersions);
+    }
+
     // Gera automaticamente na primeira vez que a tela abre.
     useEffect(() => {
         if (!hasGenerated) {
@@ -97,9 +158,31 @@ export default function AIReviewScreen({ navigation }) {
 
       <PrimaryButton title={hasGenerated ? 'Gerar novamente' : 'Gerando…'} onPress={runGeneration} variant="secondary" loading={loading && !hasGenerated} disabled={loading} style={styles.regenerate}/>
 
+      <View style={{marginTop: spacing.md}}>
+        <Text style={{fontWeight: '700', marginBottom: 8}}>Gerar versões do anúncio</Text>
+        <View style={{flexDirection: 'row', flexWrap: 'wrap'}}>
+          {['short','detailed','hashtags','formal','promotional','stories','no_price'].map(k => (<PrimaryButton key={k} title={k === variantLoading ? 'Gerando…' : k} onPress={() => runGenerateVariant(k)} variant="tertiary" style={{marginRight: 8, marginBottom: 8}} loading={variantLoading === k} disabled={variantLoading != null && variantLoading !== k}/>))}
+        </View>
+      </View>
+
+      {Object.keys(versions).length > 0 && (<View style={{marginTop: spacing.md}}>
+        <Text style={{fontWeight: '700', marginBottom: 6}}>Versões geradas</Text>
+        {Object.entries(versions).map(([k, v]) => (<View key={k} style={{borderWidth: 1, borderColor: colors.border, padding: 10, borderRadius: 8, marginBottom: 10}}>
+            <Text style={{fontWeight: '700', marginBottom: 4}}>{k}</Text>
+            <FormInput label="Título" value={v.title} onChangeText={(t) => handleSaveVariantEdit(k, {...v, title: t})} placeholder="Título" />
+            <FormInput label="Descrição" value={v.description} onChangeText={(t) => handleSaveVariantEdit(k, {...v, description: t})} placeholder="Descrição" multiline/>
+            <FormInput label="Observações / Hashtags" value={v.notes} onChangeText={(t) => handleSaveVariantEdit(k, {...v, notes: t})} placeholder="Notas" />
+            <View style={{flexDirection: 'row', marginTop: 8}}>
+              <PrimaryButton title="Copiar" onPress={() => handleCopyVariant(k)} variant="secondary" style={{marginRight: 8}}/>
+              <PrimaryButton title="WhatsApp" onPress={() => handleShareWhatsAppVariant(k)} variant="secondary" style={{marginRight: 8}}/>
+              <PrimaryButton title="Usar como principal" onPress={() => handleUseAsMain(k)} variant="primary"/>
+            </View>
+          </View>))}
+      </View>)}
+
       <PrimaryButton title="Montar arte final" onPress={handleContinue} disabled={!canContinue} style={styles.continue}/>
 
-      <LoadingOverlay visible={loading} message="A IA está escrevendo seu anúncio…"/>
+      <LoadingOverlay visible={loading || variantLoading != null} message="A IA está escrevendo seu anúncio…"/>
     </ScreenContainer>);
 }
 const styles = StyleSheet.create({

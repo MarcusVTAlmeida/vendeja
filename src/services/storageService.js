@@ -42,6 +42,17 @@ export async function uploadProductPhoto(localUri, userId, adId, index) {
     const url = await getDownloadURL(storageRef);
     return { path, url };
 }
+
+/** Upload da logo do vendedor para sellerProfiles/{userId}/logo.jpg */
+export async function uploadSellerLogo(localUri, userId) {
+    const path = `sellerProfiles/${userId}/logo.jpg`;
+    const storageRef = ref(storage, path);
+    const blob = await uriToBlob(localUri);
+    const metadata = { contentType: 'image/jpeg' };
+    await uploadBytes(storageRef, blob, metadata);
+    const url = await getDownloadURL(storageRef);
+    return { path, url };
+}
 /** Remove uma foto do Storage pelo caminho salvo no Firestore. */
 export async function deletePhotoByPath(path) {
     if (!path) {

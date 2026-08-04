@@ -10,9 +10,12 @@ export const CONDITION_LABELS = {
 };
 /** Rótulos amigáveis dos status do anúncio. */
 export const STATUS_LABELS = {
+    rascunho: 'Rascunho',
     disponivel: 'Disponível',
+    em_negociacao: 'Em negociação',
     reservado: 'Reservado',
     vendido: 'Vendido',
+    arquivado: 'Arquivado',
 };
 /** Todas as condições válidas, para criar os seletores dinamicamente. */
 export const CONDITION_OPTIONS = [
@@ -21,4 +24,4 @@ export const CONDITION_OPTIONS = [
     'usado_defeito',
 ];
 /** Todas as opções de status válidas. */
-export const STATUS_OPTIONS = ['disponivel', 'reservado', 'vendido'];
+export const STATUS_OPTIONS = ['rascunho', 'disponivel', 'em_negociacao', 'reservado', 'vendido', 'arquivado'];

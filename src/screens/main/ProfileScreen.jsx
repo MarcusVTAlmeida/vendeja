@@ -9,7 +9,7 @@ import PrimaryButton from '../../components/PrimaryButton';
 import LoadingOverlay from '../../components/LoadingOverlay';
 import { useAuth } from '../../context/AuthContext';
 import { colors, radius, spacing } from '../../theme/colors';
-export default function ProfileScreen(_props) {
+export default function ProfileScreen({ navigation }) {
     const { user, logout } = useAuth();
     const [loading, setLoading] = useState(false);
     /** Confirma e encerra a sessão. */
@@ -52,6 +52,8 @@ export default function ProfileScreen(_props) {
           Seus dados e anúncios são armazenados com segurança no Firebase.
         </Text>
       </View>
+
+      <PrimaryButton title="Identidade do vendedor" variant="secondary" onPress={() => navigation.navigate('SellerProfile')} style={{ marginBottom: spacing.sm }} />
 
       <PrimaryButton title="Sair da conta" variant="danger" onPress={confirmLogout} loading={loading} style={styles.logout}/>
 
