@@ -15,6 +15,8 @@ import ScreenContainer from '../../components/ScreenContainer';
 import PrimaryButton from '../../components/PrimaryButton';
 import { normalizePhotoAsset, useCreateAd, } from '../../context/CreateAdContext';
 import { colors, radius, spacing } from '../../theme/colors';
+import QualityScore from '../../components/QualityScore';
+import { computeQualityScore, getPhotoGuideForCategory } from '../../utils/qualityScore';
 /** Quantidade máxima de fotos por anúncio. */
 const MAX_PHOTOS = 6;
 /** Configuração comum das capturas (comprime a imagem no dispositivo). */
@@ -34,8 +36,11 @@ const PICKER_ERROR_MESSAGES = {
     library_unavailable: 'A galeria não está disponível neste aparelho.',
 };
 export default function AddPhotosScreen({ navigation }) {
-    const { draft, setPhotos } = useCreateAd();
+    const { draft, setPhotos, restored, resetDraft } = useCreateAd();
     const [loading, setLoading] = useState(false);
+      const analysis = computeQualityScore(draft || {});
+      const { photoIssues = [], category } = analysis || {};
+      const photoGuide = getPhotoGuideForCategory(category);
     /** Adiciona novas fotos respeitando o limite máximo. */
     function addAssets(newAssets) {
         const remaining = MAX_PHOTOS - draft.photos.length;
@@ -134,6 +139,35 @@ export default function AddPhotosScreen({ navigation }) {
         Tire fotos ou selecione da galeria. Elas ficam no seu dispositivo.
       </Text>
 
+      {restored ? (<View style={styles.restoredBox}>
+          <Text style={styles.restoredText}>Rascunho restaurado deste aparelho.</Text>
+          <Pressable onPress={() => {
+              Alert.alert('Descartar rascunho', 'Tem certeza que deseja apagar este rascunho e começar do zero?', [
+                  { text: 'Cancelar', style: 'cancel' },
+                  { text: 'Descartar', style: 'destructive', onPress: resetDraft },
+              ]);
+          }}>
+              <Text style={styles.restoredAction}>Descartar</Text>
+          </Pressable>
+      </View>) : null}
+
+      {/* Quality score e dicas rápidas */}
+      <QualityScore draft={draft} />
+
+      <View style={styles.tipsBox}>
+        <Text style={styles.tipTitle}>Dicas para boas fotos</Text>
+        <Text style={styles.tip}>• Use um local bem iluminado.</Text>
+        <Text style={styles.tip}>• Mostre o produto inteiro e detalhes importantes.</Text>
+        <Text style={styles.tip}>• Evite reflexos e fundo poluído.</Text>
+        <Text style={styles.tip}>• Fotografe acessórios e defeitos com clareza.</Text>
+      </View>
+
+      {/* Sugestões específicas por categoria */}
+      <View style={styles.tipsBox}>
+        <Text style={styles.tipTitle}>Sugestões para {category === 'generic' ? 'produto' : category}</Text>
+        {photoGuide.map((g, i) => (<Text key={`${g}-${i}`} style={styles.tip}>• {g}</Text>))}
+      </View>
+
       {/* Grade de fotos selecionadas */}
       <View style={styles.grid}>
         {draft.photos.map((photo, index) => (<View key={`${photo.uri}-${index}`} style={styles.photoBox}>
@@ -141,6 +175,15 @@ export default function AddPhotosScreen({ navigation }) {
             {photo.edits ? (<View style={styles.editedBadge}>
                 <Icon name="auto-fix-high" size={12} color={colors.white}/>
               </View>) : null}
+
+            {/* Badge de problema na foto (se houver) */}
+            {photoIssues[index] && photoIssues[index].length > 0 ? (<Pressable style={styles.issueBadge} onPress={() => {
+                const messages = photoIssues[index].join('\n');
+                Alert.alert('Problemas na foto', messages);
+              }} accessibilityLabel={`Problemas na foto ${index + 1}`}>
+                <Icon name="error" size={18} color={colors.white}/>
+              </Pressable>) : null}
+
             <View style={styles.topRow}>
               <Pressable style={styles.iconBtn} onPress={() => setCover(index)} accessibilityLabel="Tornar capa">
                 <Icon name={index === 0 ? 'star' : 'star-border'} size={18} color={index === 0 ? colors.warning : colors.white}/>
@@ -258,6 +301,16 @@ const styles = StyleSheet.create({
         borderRadius: radius.full,
         padding: 3,
     },
+    issueBadge: {
+        position: 'absolute',
+        top: 4,
+        left: 4,
+        backgroundColor: colors.warning,
+        borderRadius: radius.full,
+        padding: 4,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
     mainBadge: {
         position: 'absolute',
         bottom: 30,
@@ -286,5 +339,47 @@ const styles = StyleSheet.create({
     },
     nextButton: {
         marginTop: spacing.lg,
+    },
+    tipsBox: {
+        backgroundColor: colors.surface,
+        borderRadius: radius.md,
+        borderWidth: 1,
+        borderColor: colors.border,
+        padding: spacing.sm,
+        marginBottom: spacing.md,
+    },
+    restoredBox: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        backgroundColor: colors.primaryLight,
+        borderRadius: radius.md,
+        borderWidth: 1,
+        borderColor: colors.primary,
+        padding: spacing.sm,
+        marginBottom: spacing.md,
+    },
+    restoredText: {
+        flex: 1,
+        fontSize: 13,
+        color: colors.primaryDark,
+        fontWeight: '600',
+    },
+    restoredAction: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: colors.danger,
+        marginLeft: spacing.sm,
+    },
+    tipTitle: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: colors.text,
+        marginBottom: spacing.xs,
+    },
+    tip: {
+        fontSize: 13,
+        color: colors.textMuted,
+        marginTop: 2,
     },
 });

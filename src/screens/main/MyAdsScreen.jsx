@@ -9,6 +9,7 @@ import ChipGroup from '../../components/ChipGroup';
 import EmptyState from '../../components/EmptyState';
 import LoadingOverlay from '../../components/LoadingOverlay';
 import ErrorBanner from '../../components/ErrorBanner';
+import PrimaryButton from '../../components/PrimaryButton';
 import { subscribeToMyAds } from '../../services/adsService';
 import { useAuth } from '../../context/AuthContext';
 import { colors, spacing } from '../../theme/colors';
@@ -49,10 +50,15 @@ export default function MyAdsScreen({ navigation }) {
 
       <ErrorBanner message={error}/>
 
-      <FlatList data={sortedAds} keyExtractor={ad => ad.id} renderItem={({ item }) => (<AdCard ad={item} onPress={() => navigation.navigate('AdDetail', { adId: item.id })}/>)} contentContainerStyle={styles.listContent} ListEmptyComponent={loading ? (<EmptyState icon="hourglass-empty" title="Carregando seus anúncios…"/>) : (<EmptyState icon="sell" title="Nenhum anúncio ainda" subtitle="Toque na aba Criar para anunciar seu primeiro produto."/>)}/>
+        <View style={{ marginBottom: spacing.sm, flexDirection: 'row', gap: spacing.sm }}>
+          <PrimaryButton title="Compartilhar em lote" onPress={() => navigation.navigate('BatchShare')} style={{ flex: 1 }} />
+          <PrimaryButton title="Catálogo" variant="secondary" onPress={() => navigation.navigate('Catalog')} style={{ flex: 1 }} />
+        </View>
 
-      <LoadingOverlay visible={loading}/>
-    </View>);
+        <FlatList data={sortedAds} keyExtractor={ad => ad.id} renderItem={({ item }) => (<AdCard ad={item} onPress={() => navigation.navigate('AdDetail', { adId: item.id })}/>)} contentContainerStyle={styles.listContent} ListEmptyComponent={loading ? (<EmptyState icon="hourglass-empty" title="Carregando seus anúncios…"/>) : (<EmptyState icon="sell" title="Nenhum anúncio ainda" subtitle="Toque na aba Criar para anunciar seu primeiro produto."/>)}/>
+
+        <LoadingOverlay visible={loading}/>
+      </View>);
 }
 const styles = StyleSheet.create({
     root: {

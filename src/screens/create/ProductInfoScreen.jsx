@@ -12,6 +12,7 @@ import ChipGroup from '../../components/ChipGroup';
 import { useCreateAd } from '../../context/CreateAdContext';
 import { CONDITION_LABELS, CONDITION_OPTIONS } from '../../types/domain';
 import { colors, spacing } from '../../theme/colors';
+import QualityScore from '../../components/QualityScore';
 export default function ProductInfoScreen({ navigation }) {
     const { draft, setProductInfo } = useCreateAd();
     const [error, setError] = useState(null);
@@ -52,6 +53,9 @@ export default function ProductInfoScreen({ navigation }) {
       </Text>
 
       <ErrorBanner message={error}/>
+
+      {/* Mostra a pontuação recalculada com base nas fotos + campos locais */}
+      <QualityScore draft={{ ...draft, productInfo: { ...draft.productInfo, name, condition, usageTime, city, desiredPrice, accessories, defects } }} />
 
       <FormInput label="Nome / Modelo do produto *" value={name} onChangeText={setName} placeholder="Ex: iPhone 13 128GB" autoCapitalize="sentences"/>
 

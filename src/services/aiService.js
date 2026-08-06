@@ -6,6 +6,17 @@
  * (nome, estado, tempo de uso, cidade, etc). NENHUMA imagem do produto
  * é enviada para o serviço de IA. A foto fica sempre no dispositivo
  * e é usada apenas localmente na montagem da arte do anúncio.
+ *
+ * SEGURANÇA:
+ * A chave OPENROUTER_API_KEY vem do `.env` via react-native-dotenv e,
+ * por isso, fica embutida no bundle do app. Trate-a como pública/custo
+ * limitado: NÃO adicione outras chaves secretas ao `.env`, defina limites
+ * de custo na conta OpenRouter e use o limite mensal por usuário
+ * (aiUsageService) para evitar uso indevido.
+ *
+ * LIMITE DE TAMANHO:
+ * O prompt enviado é truncado para caber em um teto conservador, para
+ * evitar custos e abusos com textos gigantes digitados pelo usuário.
  */
 import { OPENROUTER_API_KEY, OPENROUTER_MODEL, } from '@env';
 import { CONDITION_LABELS } from '../types/domain';
@@ -13,6 +24,15 @@ import { CONDITION_LABELS } from '../types/domain';
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 /** Entrada mínima aceita: o nome/modelo do produto. */
 const MIN_NAME_LENGTH = 2;
+/** Teto de caracteres por campo enviado à IA. */
+const MAX_FIELD_CHARS = 500;
+/** Teto total do prompt montado. */
+const MAX_PROMPT_CHARS = 3000;
+/** Corta um texto no teto por campo, sem quebrar a mensagem. */
+function capField(value) {
+    const text = String(value ?? '').trim();
+    return text.length > MAX_FIELD_CHARS ? `${text.slice(0, MAX_FIELD_CHARS)}…` : text;
+}
 /**
  * Converte as informações do produto em um texto legível
  * que será enviado para a IA (somente texto).
@@ -20,15 +40,16 @@ const MIN_NAME_LENGTH = 2;
 function buildUserPrompt(info) {
     const conditionLabel = CONDITION_LABELS[info.condition];
     const lines = [
-        `Produto: ${info.name}`,
+        `Produto: ${capField(info.name)}`,
         `Estado de conservação: ${conditionLabel}`,
-        info.usageTime ? `Tempo de uso: ${info.usageTime}` : null,
-        info.city ? `Cidade/Região: ${info.city}` : null,
-        info.accessories ? `Acessórios inclusos: ${info.accessories}` : null,
-        info.defects ? `Defeitos: ${info.defects}` : null,
-        info.desiredPrice ? `Preço desejado pelo vendedor: R$ ${info.desiredPrice}` : null,
+        info.usageTime ? `Tempo de uso: ${capField(info.usageTime)}` : null,
+        info.city ? `Cidade/Região: ${capField(info.city)}` : null,
+        info.accessories ? `Acessórios inclusos: ${capField(info.accessories)}` : null,
+        info.defects ? `Defeitos: ${capField(info.defects)}` : null,
+        info.desiredPrice ? `Preço desejado pelo vendedor: R$ ${capField(info.desiredPrice)}` : null,
     ].filter(Boolean);
-    return lines.join('\n');
+    const prompt = lines.join('\n');
+    return prompt.length > MAX_PROMPT_CHARS ? `${prompt.slice(0, MAX_PROMPT_CHARS)}…` : prompt;
 }
 /**
  * Converte uma resposta HTTP de erro da OpenRouter em uma mensagem

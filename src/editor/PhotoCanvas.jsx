@@ -5,7 +5,7 @@
  * são parâmetros não destrutivos aplicados na hora de desenhar.
  */
 import React from 'react';
-import { ColorMatrix, Group, Image, ImageFilter, Rect, Skia, } from '@shopify/react-native-skia';
+import { ColorMatrix, Group, Image, Rect, Skia, } from '@shopify/react-native-skia';
 import { buildColorMatrix, buildSharpenKernel } from './filters';
 
 /** Constrói a matriz que mapeia o recorte da foto para o retângulo alvo. */
@@ -59,12 +59,13 @@ export default function PhotoCanvas({ image, edits, frame, cover = true }) {
         : null;
     const source = { x: 0, y: 0, width: image.width(), height: image.height() };
     const matrix = buildPhotoTransform(image, edits, frame, cover);
-    const content = (<ColorMatrix matrix={colorMatrix}>
-      <Image image={image} rect={source} fit="fill"/>
-    </ColorMatrix>);
-    return (<Group clip={frame}>
+    // Aplica a ColorMatrix e (se presente) o filtro de nitidez via ImageFilter
+    return (
+    <Group clip={frame}>
       <Group matrix={matrix}>
-        <Image image={image} rect={frame} fit="cover"/>
+        <ColorMatrix matrix={colorMatrix}>
+          <Image image={image} rect={source} fit="fill" filter={sharp ?? undefined} />
+        </ColorMatrix>
       </Group>
     </Group>);
 }

@@ -4,6 +4,7 @@
  * Todos os ajustes são NÃO destrutivos: a foto original nunca é alterada.
  * As matrizes de cor 4x5 (20 valores) são aplicadas no Skia via ColorMatrix.
  */
+import { Skia } from '@shopify/react-native-skia';
 
 /** Estado padrão de edição de uma foto. */
 export const DEFAULT_EDITS = {
@@ -148,4 +149,82 @@ export function buildColorMatrix(edits) {
 export function buildSharpenKernel(amount) {
     const a = Math.min(Math.max(amount, 0), 1) * 0.5;
     return [0, -a, 0, -a, 1 + 4 * a, -a, 0, -a, 0];
+}
+
+/**
+ * Shader de remoção de fundo (chroma key) executado 100% no aparelho.
+ *
+ * Torna transparentes os pixels cuja cor está próxima de `keyColor`
+ * (detectada automaticamente nas bordas da foto). `tolerance` define a
+ * distância de cor aceita e `feather` suaviza a borda do recorte.
+ * A saída é pré-multiplicada para compor sem franjas sobre o fundo da arte.
+ */
+const CHROMA_KEY_GLSL = `
+uniform shader image;
+uniform vec3 keyColor;
+uniform float tolerance;
+uniform float feather;
+vec4 main(vec2 xy) {
+    vec4 c = image.eval(xy);
+    float d = distance(c.rgb, keyColor);
+    float a = 1.0 - smoothstep(max(tolerance - feather, 0.0), tolerance, d);
+    return vec4(c.rgb * a, c.a * a);
+}
+`;
+
+let chromaKeyEffectCache = null;
+
+/** RuntimeEffect do chroma key (singleton). Pode retornar null se a compilação falhar. */
+export function getChromaKeyEffect() {
+    if (!chromaKeyEffectCache) {
+        chromaKeyEffectCache = Skia.RuntimeEffect.Make(CHROMA_KEY_GLSL);
+    }
+    return chromaKeyEffectCache;
+}
+
+/**
+ * Detecta a cor de fundo dominante nas bordas da foto (para o chroma key).
+ * Usa a mediana das amostras para ignorar pequenas variações de iluminação.
+ * Retorna { r, g, b } em 0..1, ou null se não for possível ler os pixels.
+ */
+export function detectBackgroundColor(image) {
+    if (!image) {
+        return null;
+    }
+    try {
+        const w = image.width();
+        const h = image.height();
+        if (w <= 0 || h <= 0) {
+            return null;
+        }
+        const info = { width: 1, height: 1, colorType: 'rgba8888', alphaType: 'unpremul' };
+        const margin = Math.max(2, Math.round(Math.min(w, h) * 0.02));
+        const points = [
+            [margin, margin],
+            [Math.floor(w / 2), margin],
+            [w - margin - 1, margin],
+            [margin, Math.floor(h / 2)],
+            [w - margin - 1, Math.floor(h / 2)],
+            [margin, h - margin - 1],
+            [Math.floor(w / 2), h - margin - 1],
+            [w - margin - 1, h - margin - 1],
+        ];
+        const samples = [];
+        points.forEach(([x, y]) => {
+            const px = image.readPixels(Math.max(0, x), Math.max(0, y), info);
+            if (px && px.length >= 3) {
+                samples.push([px[0] / 255, px[1] / 255, px[2] / 255]);
+            }
+        });
+        if (samples.length === 0) {
+            return null;
+        }
+        const median = channel => samples
+            .map(s => s[channel])
+            .sort((a, b) => a - b)[Math.floor(samples.length / 2)];
+        return { r: median(0), g: median(1), b: median(2) };
+    }
+    catch (err) {
+        return null;
+    }
 }

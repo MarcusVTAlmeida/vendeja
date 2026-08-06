@@ -1,0 +1,18 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    // Fotos, arte e qualquer arquivo do anúncio.
+    match /ads/{userId}/{allPaths=**} {
+      allow read, write: if isOwner(userId);
+    }
+
+    // Logo do vendedor.
+    match /sellerProfiles/{userId}/{allPaths=**} {
+      allow read, write: if isOwner(userId);
+    }
+  }
+}

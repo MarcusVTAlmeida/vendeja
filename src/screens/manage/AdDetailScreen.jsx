@@ -15,17 +15,43 @@ import { buildAdText, copyAdText, shareAdImage, } from '../../services/shareServ
 import { CONDITION_LABELS, STATUS_LABELS, STATUS_OPTIONS, } from '../../types/domain';
 import { formatDate, formatPrice } from '../../utils/format';
 import { colors, radius, spacing } from '../../theme/colors';
+import CannedReplies from '../../components/CannedReplies';
+import { useAuth } from '../../context/AuthContext';
+import { getSellerQuickReplies, setSellerQuickReplies, getSellerProfile } from '../../services/sellerService';
 export default function AdDetailScreen({ navigation, route }) {
     const { adId } = route.params;
+    const { user } = useAuth();
     const [ad, setAd] = useState(null);
     const [loading, setLoading] = useState(true);
     const [savingStatus, setSavingStatus] = useState(false);
     const [error, setError] = useState(null);
     const [copied, setCopied] = useState(false);
+    const [quickReplies, setQuickReplies] = useState(null);
+    const [profileSnapshot, setProfileSnapshot] = useState(null);
     useEffect(() => {
         loadAd();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [adId]);
+
+    useEffect(() => {
+      let mounted = true;
+      async function loadReplies() {
+        if (!user) return;
+        try {
+          const replies = await getSellerQuickReplies(user.uid);
+          const profile = await getSellerProfile(user.uid);
+          if (mounted) {
+            setQuickReplies(replies);
+            setProfileSnapshot(profile || {});
+          }
+        } catch (err) {
+          // ignore silently
+        }
+      }
+      loadReplies();
+      return () => { mounted = false; };
+    }, [user]);
+
     async function loadAd() {
         setLoading(true);
         try {
@@ -167,6 +193,15 @@ export default function AdDetailScreen({ navigation, route }) {
           <Text style={styles.section}>Status</Text>
           <ChipGroup options={statusOptions} selected={ad.status} onSelect={handleStatusChange}/>
 
+          {ad.status === 'vendido' ? (
+            <View style={{ marginTop: spacing.sm }}>
+              {ad.priceFinal != null ? (<DetailRow label="Preço final" value={formatPrice(ad.priceFinal)}/> ) : null}
+              {ad.soldAt ? (<DetailRow label="Data da venda" value={formatDate(ad.soldAt)}/> ) : null}
+              {ad.saleChannel ? (<DetailRow label="Canal" value={ad.saleChannel}/> ) : null}
+              {ad.saleNotes ? (<DetailRow label="Observações" value={ad.saleNotes}/> ) : null}
+            </View>
+          ) : null}
+
           <Text style={styles.date}>
             Publicado em {formatDate(ad.createdAt)}
           </Text>
@@ -180,6 +215,19 @@ export default function AdDetailScreen({ navigation, route }) {
             <PrimaryButton title={copied ? 'Copiado!' : 'Copiar anúncio'} variant="outline" onPress={handleCopy} style={styles.flex}/>
             <PrimaryButton title="Compartilhar" variant="outline" onPress={handleShare} style={styles.flex}/>
           </View>
+
+          {quickReplies ? (
+            <CannedReplies ad={ad} initialReplies={quickReplies} profile={profileSnapshot || {}} onSaveProfileReplies={async (newReplies) => {
+              if (!user) return;
+              try {
+                await setSellerQuickReplies(user.uid, newReplies);
+                setQuickReplies(newReplies);
+              } catch (err) {
+                Alert.alert('Erro', 'Não foi possível salvar as respostas.');
+              }
+            }} />
+          ) : null}
+
         </View>
       </ScrollView>
 

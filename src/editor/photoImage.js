@@ -9,19 +9,39 @@
  */
 import { useMemo } from 'react';
 import { useImage } from '@shopify/react-native-skia';
-/* global atob */
+/* global atob, Buffer */
 
-/** Converte um JPEG em base64 para Uint8Array (entrada aceita pela Skia). */
+/** Converte um JPEG em base64 para Uint8Array (entrada aceita pela Skia).
+ *  Usa fallbacks quando `atob` não está disponível no ambiente. */
 export function base64ToBytes(base64) {
     if (typeof base64 !== 'string' || base64.length === 0) {
         return null;
     }
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-        bytes[i] = binary.charCodeAt(i);
+    // Se `atob` não existir (alguns ambientes RN), tenta usar Buffer
+    if (typeof atob === 'function') {
+        const binary = atob(base64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+            bytes[i] = binary.charCodeAt(i);
+        }
+        return bytes;
     }
-    return bytes;
+    if (typeof Buffer !== 'undefined') {
+        const buf = Buffer.from(base64, 'base64');
+        return new Uint8Array(buf);
+    }
+    // fallback: tentar criar ArrayBuffer via atob alternativa (pior caso)
+    try {
+        const binary = String.fromCharCode.apply(null, base64.split('').map(c => c.charCodeAt(0)));
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+            bytes[i] = binary.charCodeAt(i);
+        }
+        return bytes;
+    }
+    catch (err) {
+        return null;
+    }
 }
 
 /**

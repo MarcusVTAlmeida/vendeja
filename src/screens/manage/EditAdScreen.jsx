@@ -12,7 +12,7 @@ import PrimaryButton from '../../components/PrimaryButton';
 import ChipGroup from '../../components/ChipGroup';
 import LoadingOverlay from '../../components/LoadingOverlay';
 import ErrorBanner from '../../components/ErrorBanner';
-import { getAdById, setAdPhotos, updateAd, } from '../../services/adsService';
+import { getAdById, setAdPhotos, updateAd, updateAdWithPriceHistory, } from '../../services/adsService';
 import { deletePhotosByPaths, uploadProductPhoto, } from '../../services/storageService';
 import { useAuth } from '../../context/AuthContext';
 import { CONDITION_LABELS, CONDITION_OPTIONS, STATUS_LABELS, STATUS_OPTIONS, } from '../../types/domain';
@@ -30,6 +30,11 @@ export default function EditAdScreen({ navigation, route }) {
     const [price, setPrice] = useState('');
     const [priceSuggestion, setPriceSuggestion] = useState('');
     const [status, setStatus] = useState('disponivel');
+    const [priceInitial, setPriceInitial] = useState('');
+    const [priceFinal, setPriceFinal] = useState('');
+    const [soldAt, setSoldAt] = useState('');
+    const [saleNotes, setSaleNotes] = useState('');
+    const [saleChannel, setSaleChannel] = useState('');
     const [name, setName] = useState('');
     const [condition, setCondition] = useState('usado_bom');
     const [usageTime, setUsageTime] = useState('');
@@ -68,6 +73,12 @@ export default function EditAdScreen({ navigation, route }) {
                 url,
                 path: found.photoPaths[index] ?? '',
             })));
+            // sale fields
+            setPriceInitial(found.priceInitial != null ? String(found.priceInitial) : '');
+            setPriceFinal(found.priceFinal != null ? String(found.priceFinal) : '');
+            setSoldAt(found.soldAt ? String(found.soldAt) : '');
+            setSaleNotes(found.saleNotes || '');
+            setSaleChannel(found.saleChannel || '');
         }
         catch {
             setError('Não foi possível carregar o anúncio.');
@@ -130,6 +141,42 @@ export default function EditAdScreen({ navigation, route }) {
             setNewPhotos(prev => prev.filter((_, i) => i !== newIndex));
         }
     }
+    /** Monta o histórico de preços previsto, incluindo a queda ainda não salva. */
+    function buildPreviewHistory() {
+        const base = Array.isArray(ad.priceHistory) ? ad.priceHistory : [];
+        const newPrice = parsePriceToNumber(price);
+        const prevPrice = ad.price == null ? null : Number(ad.price);
+        if (prevPrice != null && newPrice != null && prevPrice !== newPrice) {
+            return [...base, { oldPrice: prevPrice, newPrice, changedAt: Date.now() }];
+        }
+        return base;
+    }
+
+    /** Abre a regeração da arte com os dados editados (ainda não salvos). */
+    function handleRegenerateArt() {
+        if (!ad) {
+            return;
+        }
+        navigation.navigate('ArtRegen', {
+            adId: ad.id,
+            preview: {
+                title: title.trim(),
+                price: parsePriceToNumber(price),
+                priceSuggestion: priceSuggestion.trim(),
+                product: {
+                    name: name.trim(),
+                    condition,
+                    usageTime: usageTime.trim(),
+                    city: city.trim(),
+                    desiredPrice: price.trim(),
+                    accessories: accessories.trim(),
+                    defects: defects.trim(),
+                },
+                priceHistory: buildPreviewHistory(),
+            },
+        });
+    }
+
     /** Salva as edições: textos + novas fotos + exclusões. */
     async function handleSave() {
         if (!user || !ad) {
@@ -165,12 +212,17 @@ export default function EditAdScreen({ navigation, route }) {
                 ...newUploads.map(u => u.path),
             ];
             // 2. Atualiza os dados no Firestore.
-            await updateAd(ad.id, {
+            const patch = {
                 title: title.trim(),
                 description: description.trim(),
                 price: parsePriceToNumber(price),
                 priceSuggestion: priceSuggestion.trim(),
                 status,
+                priceInitial: parsePriceToNumber(priceInitial),
+                priceFinal: parsePriceToNumber(priceFinal),
+                soldAt: soldAt ? Number(soldAt) : null,
+                saleNotes: saleNotes || null,
+                saleChannel: saleChannel || null,
                 product: {
                     name: name.trim(),
                     condition,
@@ -180,7 +232,15 @@ export default function EditAdScreen({ navigation, route }) {
                     accessories: accessories.trim(),
                     defects: defects.trim(),
                 },
-            });
+            };
+            const prevPrice = ad.price == null ? null : Number(ad.price);
+            const newPriceVal = parsePriceToNumber(price);
+            if (prevPrice !== newPriceVal) {
+                await updateAdWithPriceHistory(ad.id, patch, prevPrice, newPriceVal);
+            }
+            else {
+                await updateAd(ad.id, patch);
+            }
             // 3. Atualiza as fotos e apaga as removidas do Storage.
             await setAdPhotos(ad.id, finalUrls, finalPaths);
             if (removedPaths.length > 0) {
@@ -229,8 +289,20 @@ export default function EditAdScreen({ navigation, route }) {
         <FormInput label="Descrição" value={description} onChangeText={setDescription} multiline/>
         <FormInput label="Preço (R$)" value={price} onChangeText={setPrice} placeholder="Ex: 3500" keyboardType="numeric"/>
         <FormInput label="Sugestão de preço (IA)" value={priceSuggestion} onChangeText={setPriceSuggestion}/>
-
+ 
         <ChipGroup label="Status" options={statusOptions} selected={status} onSelect={setStatus}/>
+
+        {/* Campos opcionais do ciclo de venda */}
+        <Text style={styles.section}>Ciclo de venda (opcional)</Text>
+        <FormInput label="Preço inicial" value={priceInitial} onChangeText={setPriceInitial} placeholder="Ex: 2000" keyboardType="numeric" />
+        {status === 'vendido' && (
+          <>
+            <FormInput label="Preço final" value={priceFinal} onChangeText={setPriceFinal} placeholder="Ex: 1800" keyboardType="numeric" />
+            <FormInput label="Data da venda (epoch ms)" value={soldAt} onChangeText={setSoldAt} placeholder="Ex: 1660000000000" keyboardType="numeric" />
+            <FormInput label="Canal da venda" value={saleChannel} onChangeText={setSaleChannel} placeholder="Ex: WhatsApp / Loja" />
+            <FormInput label="Observações" value={saleNotes} onChangeText={setSaleNotes} multiline />
+          </>
+        )}
 
         <Text style={styles.section}>Produto</Text>
         <FormInput label="Nome / Modelo" value={name} onChangeText={setName}/>
@@ -239,6 +311,12 @@ export default function EditAdScreen({ navigation, route }) {
         <FormInput label="Cidade / Região" value={city} onChangeText={setCity}/>
         <FormInput label="Acessórios" value={accessories} onChangeText={setAccessories} multiline/>
         <FormInput label="Defeitos" value={defects} onChangeText={setDefects} multiline/>
+
+        <Text style={styles.section}>Arte final</Text>
+        <Text style={styles.artHint}>
+          A arte usa o nome e o contato do seu perfil automaticamente. Uma promoção "De R$ X por R$ Y" aparece só quando há queda real de preço no histórico.
+        </Text>
+        <PrimaryButton title="Regerar arte" variant="secondary" onPress={handleRegenerateArt} style={styles.artButton}/>
 
         <PrimaryButton title="Salvar alterações" onPress={handleSave} loading={saving} style={styles.save}/>
       </ScrollView>
@@ -295,6 +373,14 @@ const styles = StyleSheet.create({
     },
     flex: {
         flex: 1,
+    },
+    artHint: {
+        fontSize: 13,
+        color: colors.textMuted,
+        marginBottom: spacing.sm,
+    },
+    artButton: {
+        marginBottom: spacing.md,
     },
     save: {
         marginTop: spacing.lg,

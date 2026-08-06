@@ -7,7 +7,7 @@
  * - A arte final é montada e capturada localmente no dispositivo.
  */
 import React from 'react';
-import { StatusBar } from 'react-native';
+import { StatusBar, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { DefaultTheme, NavigationContainer, } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -17,6 +17,7 @@ import RootNavigator from './src/navigation/RootNavigator';
 import AuthNavigator from './src/navigation/AuthNavigator';
 import LoadingOverlay from './src/components/LoadingOverlay';
 import ConfigScreen from './src/components/ConfigScreen';
+import OfflineBanner from './src/components/OfflineBanner';
 import { colors } from './src/theme/colors';
 /** Tema claro do React Navigation alinhado à identidade do app. */
 const navigationTheme = {
@@ -41,7 +42,15 @@ function AppContent() {
         // Aguarda o Firebase restaurar a sessão antes de renderizar.
         return <LoadingOverlay visible message="Carregando…"/>;
     }
-    return isAuthenticated ? <RootNavigator /> : <AuthNavigator />;
+    return (
+        <View style={{ flex: 1 }}>
+            {/* Faixa de aviso quando offline (sobreposição no topo). */}
+            <View pointerEvents="box-none" style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 100 }}>
+                <OfflineBanner />
+            </View>
+            {isAuthenticated ? <RootNavigator /> : <AuthNavigator />}
+        </View>
+    );
 }
 function App() {
     return (<GestureHandlerRootView style={{ flex: 1 }}>

@@ -14,10 +14,10 @@ export const FORMATS = [
     { id: 'original', name: 'Original', width: 1080, height: 1080, ratio: 0 },
 ];
 
-export const formatById = id => FORMATS.find(f => f.id === id) ?? FORMATS[1];
+export const formatById = id => FORMATS.find(f => f.id === id) ?? FORMATS[0];
 
 /** Corresponde os papéis aos textos derivados dos dados do anúncio. */
-export const BOUND_ROLES = ['title', 'price', 'location', 'condition', 'cta'];
+export const BOUND_ROLES = ['title', 'price', 'location', 'condition', 'cta', 'seller', 'sellerContact', 'promo'];
 
 /** Rótulo amigável de cada papel para a interface. */
 export const ROLE_LABELS = {
@@ -25,6 +25,9 @@ export const ROLE_LABELS = {
     price: 'Preço',
     location: 'Localização',
     condition: 'Estado',
+    seller: 'Vendedor',
+    sellerContact: 'Contato',
+    promo: 'Promoção',
     badge: 'Selo',
     cta: 'Chamada (CTA)',
     brand: 'Logo (texto)',
@@ -68,10 +71,39 @@ function uid() {
     return `el_${Date.now().toString(36)}_${uidCounter}`;
 }
 
+/** Texto de contato do vendedor a partir do snapshot do perfil. */
+export function sellerContactText(seller = {}) {
+    const parts = [];
+    if (seller.whatsapp) parts.push(seller.whatsapp);
+    if (seller.instagram) parts.push(seller.instagram);
+    if (seller.city) parts.push(seller.city);
+    return parts.join(' \u2022 ');
+}
+
+/**
+ * Monta o texto da promoção a partir do histórico de preços.
+ * Só retorna texto quando existe uma queda real de preço registrada
+ * (o usuário nunca digita o preço antigo manualmente).
+ */
+export function buildPromoText(priceHistory) {
+    const entries = Array.isArray(priceHistory) ? priceHistory : [];
+    const last = entries[entries.length - 1];
+    if (!last || last.oldPrice == null || last.newPrice == null) {
+        return '';
+    }
+    const oldPrice = Number(last.oldPrice);
+    const newPrice = Number(last.newPrice);
+    if (!Number.isFinite(oldPrice) || !Number.isFinite(newPrice) || oldPrice <= newPrice) {
+        return '';
+    }
+    return `De ${formatPrice(oldPrice)} por ${formatPrice(newPrice)}`;
+}
+
 /** Monta os dados de texto exibidos na arte a partir do rascunho. */
 export function buildArtData(draft) {
     const g = draft.generated ?? {};
     const p = draft.productInfo ?? {};
+    const seller = draft.seller ?? {};
     const suggested = g.priceSuggestion ? String(g.priceSuggestion).trim() : '';
     const desired = parsePriceToNumber(p.desiredPrice);
     const priceText = suggested || (desired ? formatPrice(desired) : '') || 'Preço sob consulta';
@@ -83,6 +115,32 @@ export function buildArtData(draft) {
         condition: CONDITION_LABELS[p.condition] ?? '',
         cta: 'Chame no WhatsApp',
         watermark: '@VendeJá',
+        seller: seller.displayName ?? '',
+        sellerContact: sellerContactText(seller),
+        promo: draft.promo ?? '',
+    };
+}
+
+/**
+ * Monta os dados de texto da arte a partir de um anúncio salvo
+ * (fluxo de edição): inclui a identidade do vendedor e a promoção
+ * derivada do histórico de preços, quando houver queda real.
+ */
+export function buildAdArtData(ad) {
+    const product = ad.product ?? {};
+    const seller = ad.sellerProfile ?? {};
+    const priceText = ad.price != null ? formatPrice(Number(ad.price)) : (ad.priceSuggestion || 'Preço sob consulta');
+    return {
+        title: ad.title ?? '',
+        description: ad.description ?? '',
+        price: priceText,
+        location: product.city ?? '',
+        condition: CONDITION_LABELS[product.condition] ?? '',
+        cta: 'Chame no WhatsApp',
+        watermark: '@VendeJá',
+        seller: seller.displayName ?? '',
+        sellerContact: sellerContactText(seller),
+        promo: buildPromoText(ad.priceHistory),
     };
 }
 
@@ -92,12 +150,15 @@ export function resolveElementText(role, data, element) {
     if (role === 'price') return data.price;
     if (role === 'location') return data.location || '';
     if (role === 'condition') return data.condition || '';
-    if (role === 'cta') return data.cta;
+    if (role === 'seller') return data.seller || '';
+    if (role === 'sellerContact') return data.sellerContact || '';
+    if (role === 'promo') return data.promo || '';
+    if (role === 'cta') return element.text ?? data.cta;
     return element.text ?? '';
 }
 
 /** Elemento padrão para um papel, baseado no template selecionado. */
-export function createElement(templateDef, role, overrides = {}) {
+export function createElement(templateDef, role, overrides = {}, data = {}) {
     const fromTemplate = templateDef.elements.find(e => e.role === role) ?? {};
     return {
         id: uid(),
@@ -116,7 +177,7 @@ export function createElement(templateDef, role, overrides = {}) {
         bg: '#16A34A',
         radius: 0,
         imageUri: null,
-        text: role === 'badge' ? 'OFERTA' : role === 'brand' ? 'VendeJá' : role === 'watermark' ? '@VendeJá' : '',
+        text: role === 'badge' ? 'OFERTA' : role === 'brand' ? 'VendeJá' : role === 'watermark' ? '@VendeJá' : role === 'cta' ? (data.cta ?? 'Chame no WhatsApp') : '',
         ...fromTemplate,
         ...overrides,
     };
@@ -128,6 +189,9 @@ export const ADDABLE_ROLES = [
     { role: 'price', name: 'Preço' },
     { role: 'location', name: 'Localização' },
     { role: 'condition', name: 'Estado' },
+    { role: 'seller', name: 'Vendedor' },
+    { role: 'sellerContact', name: 'Contato' },
+    { role: 'promo', name: 'Promoção' },
     { role: 'badge', name: 'Selo' },
     { role: 'cta', name: 'Chamada' },
     { role: 'custom', name: 'Texto livre' },

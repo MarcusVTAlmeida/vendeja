@@ -6,7 +6,7 @@
  * - Trata cancelamentos do compartilhamento e ausência de internet.
  * - Salva o anúncio (fotos editadas/originais + arte no Storage + Firestore).
  */
-import React, { useMemo, useRef, useState, } from 'react';
+import React, { useEffect, useMemo, useRef, useState, } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View, } from 'react-native';
 import { useWindowDimensions } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
@@ -30,12 +30,17 @@ import { colors, radius, spacing } from '../../theme/colors';
 const EXPORT_W = 1080;
 
 export default function ArtPreviewScreen({ navigation }) {
-    const { draft, resetDraft } = useCreateAd();
+    const { draft, resetDraft, refreshSeller } = useCreateAd();
     const { user } = useAuth();
     const window = useWindowDimensions();
     const data = useMemo(() => buildArtData(draft), [draft]);
     const design = useMemo(() => draft.design ?? createDesign('minimal', data), [draft.design, data]);
     const coverPhoto = draft.photos[0] ?? null;
+
+    useEffect(() => {
+        refreshSeller();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     const [busy, setBusy] = useState(null);
     const [progress, setProgress] = useState('');
@@ -159,6 +164,19 @@ export default function ArtPreviewScreen({ navigation }) {
                 return;
             }
             // 1. Cria o documento base do anúncio.
+            // Usa o snapshot do vendedor do rascunho (já atualizado ao abrir
+            // a tela) para que a arte e o anúncio mostrem a identidade do
+            // vendedor sem leituras extras; cai para uma leitura se faltar.
+            let sellerProfile = draft.seller ?? null;
+            if (!sellerProfile) {
+                try {
+                    const { getSellerProfileSnapshot } = await import('../../services/sellerService');
+                    sellerProfile = await getSellerProfileSnapshot(user.uid);
+                }
+                catch (e) {
+                    // ignore — seller profile is optional
+                }
+            }
             const adId = await createAdDraft(user.uid, {
                 title,
                 description,
@@ -166,6 +184,7 @@ export default function ArtPreviewScreen({ navigation }) {
                 priceSuggestion,
                 status: 'disponivel',
                 product: draft.productInfo,
+                sellerProfile,
             });
             // 2. Envia as fotos para o Firebase Storage (sequencial).
             // Usa a versão editada quando existir; o original nunca é tocado.
@@ -259,9 +278,16 @@ const styles = StyleSheet.create({
     canvasWrap: {
         alignItems: 'center',
         marginBottom: spacing.md,
-        backgroundColor: colors.border,
-        borderRadius: radius.md,
-        paddingVertical: spacing.md,
+        backgroundColor: colors.surface,
+        borderRadius: radius.lg,
+        borderWidth: 1,
+        borderColor: colors.border,
+        paddingVertical: spacing.lg,
+        shadowColor: colors.text,
+        shadowOpacity: 0.06,
+        shadowRadius: 12,
+        shadowOffset: { width: 0, height: 4 },
+        elevation: 2,
     },
     editButton: {
         marginBottom: spacing.md,

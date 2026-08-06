@@ -269,6 +269,13 @@ export default function PhotoEditorScreen({ navigation, route }) {
         </GestureDetector>
         <Text style={styles.hint}>Arraste para reposicionar e use a pinça para dar zoom.</Text>
 
+        <View style={styles.privacyBox}>
+          <Icon name="lock" size={16} color={colors.primaryDark}/>
+          <Text style={styles.privacyText}>
+            A foto original permanece preservada. As edições são aplicadas apenas a uma cópia.
+          </Text>
+        </View>
+
         <View style={styles.tabs}>
           {TABS.map(t => (<Pressable key={t.id} onPress={() => setTab(t.id)} style={[styles.tab, tab === t.id && styles.tabActive]}>
               <Icon name={t.icon} size={18} color={tab === t.id ? colors.primary : colors.textMuted}/>
@@ -383,6 +390,23 @@ const styles = StyleSheet.create({
         color: colors.textMuted,
         textAlign: 'center',
         marginBottom: spacing.md,
+    },
+    privacyBox: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: colors.primaryLight,
+        borderRadius: radius.md,
+        borderWidth: 1,
+        borderColor: colors.primary,
+        padding: spacing.sm,
+        marginBottom: spacing.md,
+        gap: spacing.sm,
+    },
+    privacyText: {
+        flex: 1,
+        fontSize: 12,
+        color: colors.primaryDark,
+        fontWeight: '600',
     },
     tabs: {
         flexDirection: 'row',

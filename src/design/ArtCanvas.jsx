@@ -9,10 +9,11 @@
  */
 import React, { useMemo } from 'react';
 import { Image as RNImage, StyleSheet, Text, View, } from 'react-native';
-import { Canvas, Image, LinearGradient, Rect, } from '@shopify/react-native-skia';
+import { Canvas, Image, ImageShader, LinearGradient, Rect, Shader, } from '@shopify/react-native-skia';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, } from 'react-native-reanimated';
 import { Gesture, GestureDetector, } from 'react-native-gesture-handler';
 import { usePhotoImage } from '../editor/photoImage';
+import { detectBackgroundColor, getChromaKeyEffect, } from '../editor/filters';
 import { resolveElementText, toRadians } from './model';
 
 function clamp(value, min, max) {
@@ -99,6 +100,9 @@ function ElementContent({ element, width, height, data }) {
       </View>);
     }
     const lines = Math.max(1, Math.floor(boxH / Math.max(fontSize * 1.25, 1)));
+    if (text === '') {
+        return null;
+    }
     return (<View style={[style, { transform: [{ rotate }] }]}>
       <Text style={{
             fontSize,
@@ -201,6 +205,27 @@ export default function ArtCanvas({ width, height, photo, design, data, interact
 
     const photoRect = useMemo(() => rectFrom(design.photo, width, height), [design.photo, width, height]);
 
+    // Remoção de fundo da foto (chroma key local): torna transparente a cor
+    // de fundo detectada nas bordas. Nunca envia a foto para fora do aparelho.
+    const chroma = useMemo(() => {
+        if (!design.removeBackground || !photoImage) {
+            return null;
+        }
+        const effect = getChromaKeyEffect();
+        const keyColor = effect ? detectBackgroundColor(photoImage) : null;
+        if (!effect || !keyColor) {
+            return null;
+        }
+        return {
+            effect,
+            uniforms: {
+                keyColor,
+                tolerance: design.removeBgTolerance ?? 0.14,
+                feather: 0.02,
+            },
+        };
+    }, [design.removeBackground, design.removeBgTolerance, photoImage]);
+
     const gradient = useMemo(() => {
         if (background.type !== 'gradient') {
             return null;
@@ -234,7 +259,13 @@ export default function ArtCanvas({ width, height, photo, design, data, interact
         ) : (
         <Rect rect={canvasRect(width, height)} color={background.color ?? '#FFFFFF'}/>
         )}
-        <Image image={photoImage} rect={photoRect} fit="cover"/>
+        {photoImage ? (chroma ? (
+        <Shader source={chroma.effect} uniforms={chroma.uniforms}>
+          <ImageShader image={photoImage} fit="contain" rect={photoRect}/>
+        </Shader>
+        ) : (
+        <Image image={photoImage} rect={photoRect} fit="contain"/>
+        )) : null}
       </Canvas>
 
       <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height }}>

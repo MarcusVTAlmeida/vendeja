@@ -7,7 +7,7 @@
  * - Elementos são arrastados (pan) e redimensionados (pinça) no próprio
  *   canvas. Tudo é montado LOCALMENTE com Skia + React Native.
  */
-import React, { useMemo, useRef, useState, } from 'react';
+import React, { useEffect, useMemo, useRef, useState, } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, } from 'react-native';
 import { useWindowDimensions } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
@@ -30,6 +30,7 @@ const TABS = [
     { id: 'templates', name: 'Modelo', icon: 'palette' },
     { id: 'format', name: 'Formato', icon: 'aspect-ratio' },
     { id: 'background', name: 'Fundo', icon: 'format-color-fill' },
+    { id: 'photo', name: 'Foto', icon: 'image' },
     { id: 'frame', name: 'Moldura', icon: 'crop-free' },
     { id: 'elements', name: 'Elementos', icon: 'add-box' },
 ];
@@ -37,10 +38,15 @@ const TABS = [
 const EDITABLE_TEXT_ROLES = ['badge', 'cta', 'brand', 'watermark', 'custom', 'logo'];
 
 export default function DesignScreen({ navigation }) {
-    const { draft, setDesign } = useCreateAd();
+    const { draft, setDesign, refreshSeller } = useCreateAd();
     const window = useWindowDimensions();
     const data = useMemo(() => buildArtData(draft), [draft]);
     const coverPhoto = draft.photos[0] ?? null;
+
+    useEffect(() => {
+        refreshSeller();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     const [design, setDesignState] = useState(() => draft.design ?? createDesign('minimal', data));
     const [selectedId, setSelectedId] = useState(null);
@@ -67,7 +73,7 @@ export default function DesignScreen({ navigation }) {
 
     function handleAddElement(role) {
         const template = templateById(design.template);
-        const next = createElement(template, role);
+        const next = createElement(template, role, {}, data);
         setDesignState(prev => ({ ...prev, elements: [...prev.elements, next] }));
         setSelectedId(next.id);
         setTab('elements');
@@ -140,6 +146,21 @@ export default function DesignScreen({ navigation }) {
             })}/>
           </Panel>)}
 
+        {tab === 'photo' && (<Panel>
+            <Pressable onPress={() => updateDesign({ removeBackground: !design.removeBackground })} style={[styles.chip, design.removeBackground && styles.chipActive, styles.toggleChip]}>
+              <Text style={[styles.chipText, design.removeBackground && styles.chipTextActive]}>
+                {design.removeBackground ? 'Remover fundo: ativo' : 'Remover fundo'}
+              </Text>
+            </Pressable>
+            {design.removeBackground ? (<>
+                <Slider label="Sensibilidade" min={0.05} max={0.4} value={design.removeBgTolerance ?? 0.14} onChange={next => updateDesign({ removeBgTolerance: next })} onSlidingComplete={next => updateDesign({ removeBgTolerance: next })}/>
+                <Text style={styles.panelHint}>
+                  Remove o fundo da foto de capa (chroma key 100% local — a foto não sai do aparelho).
+                  Funciona melhor em fotos com fundo liso. Ajuste a sensibilidade se sobrar ou sumir demais.
+                </Text>
+              </>) : (<Text style={styles.panelHint}>Ative para remover automaticamente o fundo da foto de capa.</Text>)}
+          </Panel>)}
+
         {tab === 'elements' && (<Panel>
             <Text style={styles.groupLabel}>Adicionar elemento</Text>
             <View style={styles.chipRow}>
@@ -173,7 +194,7 @@ export default function DesignScreen({ navigation }) {
             </View>
 
             {EDITABLE_TEXT_ROLES.includes(selectedElement.role) && selectedElement.kind !== 'shape' ? (<TextInput style={styles.textInput} value={selectedElement.text ?? ''} onChangeText={text => handleElementChange(selectedElement.id, { text })} placeholder={ROLE_LABELS[selectedElement.role]} placeholderTextColor={colors.placeholder}/>) : null}
-            {selectedElement.role === 'title' || selectedElement.role === 'price' || selectedElement.role === 'location' || selectedElement.role === 'condition' ? (<Text style={styles.panelHint}>O conteúdo vem dos dados do anúncio.</Text>) : null}
+            {selectedElement.role === 'title' || selectedElement.role === 'price' || selectedElement.role === 'location' || selectedElement.role === 'condition' || selectedElement.role === 'seller' || selectedElement.role === 'sellerContact' || selectedElement.role === 'promo' ? (<Text style={styles.panelHint}>O conteúdo vem dos dados do anúncio.</Text>) : null}
 
             <Slider label="Tamanho" min={0.012} max={0.12} value={selectedElement.fontSize} onChange={next => handleElementChange(selectedElement.id, { fontSize: next })} onSlidingComplete={next => handleElementChange(selectedElement.id, { fontSize: next })}/>
             <Slider label="Opacidade" min={0.1} max={1} value={selectedElement.opacity ?? 1} onChange={next => handleElementChange(selectedElement.id, { opacity: next })} onSlidingComplete={next => handleElementChange(selectedElement.id, { opacity: next })}/>
@@ -247,9 +268,16 @@ const styles = StyleSheet.create({
     canvasWrap: {
         alignItems: 'center',
         marginBottom: spacing.md,
-        backgroundColor: colors.border,
-        borderRadius: radius.md,
-        paddingVertical: spacing.md,
+        backgroundColor: colors.surface,
+        borderRadius: radius.lg,
+        borderWidth: 1,
+        borderColor: colors.border,
+        paddingVertical: spacing.lg,
+        shadowColor: colors.text,
+        shadowOpacity: 0.06,
+        shadowRadius: 12,
+        shadowOffset: { width: 0, height: 4 },
+        elevation: 2,
     },
     tabs: {
         flexDirection: 'row',
@@ -322,6 +350,10 @@ const styles = StyleSheet.create({
     chipTextActive: {
         color: colors.white,
         fontWeight: '700',
+    },
+    toggleChip: {
+        alignSelf: 'flex-start',
+        marginBottom: spacing.md,
     },
     swatchRow: {
         flexDirection: 'row',
